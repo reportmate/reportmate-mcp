@@ -46,7 +46,7 @@ Off by default. `REPORTMATE_MCP_ADMIN=1` adds them, and they need an admin-scope
 - `usage_date_anomalies`, `usage_integrity`, `export_usage_history`, `reset_usage_baseline`, `cleanup_usage_history`
 - `clear_install_errors`, `reclassify_installs`, `reclassify_certificates`
 
-Tools that delete or replace data refuse to run without `confirm=True`. Device names, log lines and event messages come from the devices, so an agent reading them can be fed text meant to steer it: leave the admin tools off for unattended agents, and keep per-call approval on in the client.
+Tools that delete or replace data ask you first through the client (MCP elicitation) and refuse when the client cannot ask; the agent has no argument that approves them. Device names, log lines and event messages come from the devices, so an agent reading them can be fed text meant to steer it: leave the admin tools off for unattended agents, and keep per-call approval on in the client.
 
 API keys cannot be created or revoked here, because a new key would be written into the conversation. Use the CLI.
 

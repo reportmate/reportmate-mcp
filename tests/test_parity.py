@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 import pytest
+from fastmcp import Context
+from fastmcp.server.elicitation import AcceptedElicitation
 from pydantic import BaseModel
 
 from reportmate_mcp import admin, server
@@ -47,10 +49,18 @@ VARIANTS = {
     ]
     + [{"report": r} for r in server._SCOPED_FILTERS],
 }
+VARIANTS["reset_usage_baseline"] = [{"preview": False}]
 APPLICATION_SCOPED = {"installed_applications", "application_usage", "application_distribution"}
 
 
+class Operator:
+    async def elicit(self, message, response_type=None):
+        return AcceptedElicitation(data="Yes")
+
+
 def sample(hint: Any) -> Any:
+    if hint is Context:
+        return Operator()
     origin, args = get_origin(hint), get_args(hint)
     if origin in (Union, types.UnionType):
         return sample(next(a for a in args if a is not type(None)))

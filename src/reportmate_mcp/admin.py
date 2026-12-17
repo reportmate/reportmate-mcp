@@ -1,15 +1,16 @@
 """Admin tools: lifecycle and maintenance, off unless REPORTMATE_MCP_ADMIN is set.
 
 They need an admin-scoped credential. Every tool that deletes or replaces data
-refuses to run without ``confirm=True``, so a call made on the strength of text
-read from a device stops at a refusal the operator can see.
+asks the operator through the client (MCP elicitation) and runs only on their
+answer. An argument would not do: the model fills in arguments, and it may be
+acting on text a device put in front of it.
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from pydantic import BaseModel
 
 from . import server
@@ -33,9 +34,17 @@ async def send(method: str, path: str, body: Any = None, **params: Any) -> Any:
     )
 
 
-def require(confirm: bool, action: str) -> None:
-    if not confirm:
-        raise ValueError(f"refusing to {action} without confirm=True; ask the operator first")
+async def approve(ctx: Context, action: str) -> None:
+    """Return only if the person at the client agrees to the action."""
+    try:
+        answer = await ctx.elicit(f"Allow ReportMate to {action}?", ["No", "Yes"])
+    except Exception as error:
+        raise RuntimeError(
+            f"cannot {action}: this client could not ask the operator for approval. "
+            "Use the ReportMate CLI instead."
+        ) from error
+    if answer.action != "accept" or answer.data != "Yes":
+        raise RuntimeError(f"the operator did not approve: {action}")
 
 
 async def archive_device(serial_number: str) -> Any:
@@ -48,18 +57,21 @@ async def unarchive_device(serial_number: str) -> Any:
     return await send("PATCH", f"/device/{server.segment(serial_number)}/unarchive")
 
 
-async def delete_device(serial_number: str, confirm: bool = False) -> Any:
+async def delete_device(serial_number: str, ctx: Context) -> Any:
     """Permanently delete a device and all of its data."""
-    require(confirm, f"delete {serial_number}")
+    await approve(ctx, f"permanently delete device {serial_number} and its data")
     return await send("DELETE", f"/device/{server.segment(serial_number)}", confirm=True)
 
 
 async def set_inventory_states(
-    devices: list[InventoryState], replace: bool = False, confirm: bool = False
+    devices: list[InventoryState], ctx: Context, replace: bool = False
 ) -> Any:
     """Write inventory states in bulk. replace clears every device not listed."""
     if replace:
-        require(confirm, "replace every device's inventory state")
+        await approve(
+            ctx,
+            f"set {len(devices)} inventory states and clear every other device's state",
+        )
     body = {
         "devices": [d.model_dump(exclude_none=True) for d in devices],
         "replace": replace,
@@ -82,9 +94,10 @@ async def list_orphans(samples: int = 5) -> Any:
     return await server.read("/admin/orphans", samples=samples)
 
 
-async def delete_orphans(device_ids: list[str], confirm: bool = False) -> Any:
+async def delete_orphans(device_ids: list[str], ctx: Context) -> Any:
     """Permanently delete the rows of the named orphaned device ids."""
-    require(confirm, f"delete rows of {len(device_ids)} device ids")
+    ids = ", ".join(device_ids)
+    await approve(ctx, f"permanently delete the rows of {ids}")
     return await send("DELETE", "/admin/orphans", device_ids=device_ids, confirm=True)
 
 
@@ -106,11 +119,18 @@ async def export_usage_history(from_date: str, to_date: str) -> str:
 
 
 async def reset_usage_baseline(
-    before: str, serial_numbers: list[str] = [], reason: str = "", confirm: bool = False
+    before: str,
+    ctx: Context,
+    serial_numbers: list[str] = [],
+    reason: str = "",
+    preview: bool = True,
 ) -> Any:
     """Remove usage history before a date, for the named devices or the whole
-    fleet. Without confirm the API returns a preview and changes nothing."""
-    params = server.query(before=before, reason=reason, confirm=confirm)
+    fleet. Returns a preview and changes nothing unless preview is False."""
+    if not preview:
+        who = ", ".join(serial_numbers) or "the whole fleet"
+        await approve(ctx, f"remove usage history before {before} for {who}")
+    params = server.query(before=before, reason=reason, confirm=not preview)
     if serial_numbers:
         params["device"] = serial_numbers
     return await server.client().request(
@@ -118,18 +138,18 @@ async def reset_usage_baseline(
     )
 
 
-async def cleanup_usage_history(months: int, confirm: bool = False) -> Any:
+async def cleanup_usage_history(months: int, ctx: Context) -> Any:
     """Permanently delete usage history older than the given months."""
-    require(confirm, f"delete usage history older than {months} months")
+    await approve(ctx, f"permanently delete usage history older than {months} months")
     return await send("DELETE", "/admin/usage-history/cleanup", months=months)
 
 
 async def clear_install_errors(
-    days: int = 10, item_age_days: float | None = None, confirm: bool = False
+    ctx: Context, days: int = 10, item_age_days: float | None = None
 ) -> Any:
     """Clear stored install errors from devices that have not reported for the
     given days; 0 clears every device until its next check-in."""
-    require(confirm, "clear stored install errors")
+    await approve(ctx, f"clear install errors from devices silent for {days} days")
     return await send(
         "DELETE", "/admin/installs/clear-errors", days=days, item_age_days=item_age_days
     )

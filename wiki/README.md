@@ -15,7 +15,7 @@ The server uses FastMCP and runs over stdio by default, which is how desktop MCP
 
 [`server.py`](../src/reportmate_mcp/server.py) registers the read tools, listed in the [README](../README.md). They are shaped around the questions people ask rather than mirroring every endpoint. The ten collection modules (inventory, installs, applications, system, management, identity, hardware, peripherals, security and network) match the dashboard tabs. Arguments that go into a path are encoded as one segment, so a tool call cannot reach an endpoint the tool was not written for.
 
-[`admin.py`](../src/reportmate_mcp/admin.py) holds the lifecycle and maintenance tools, registered only when `REPORTMATE_MCP_ADMIN` is set. Destructive ones refuse to run without `confirm=True`.
+[`admin.py`](../src/reportmate_mcp/admin.py) holds the lifecycle and maintenance tools, registered only when `REPORTMATE_MCP_ADMIN` is set. Destructive ones ask the operator through MCP elicitation and run only on a yes.
 
 [`client.py`](../src/reportmate_mcp/client.py) is a thin asynchronous httpx client with a 30-second timeout and a `reportmate-mcp/<version>` user agent. The server builds it lazily, so the package imports without environment variables set.
 

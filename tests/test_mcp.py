@@ -150,19 +150,52 @@ class TestRequests:
         with pytest.raises(ValueError, match="inventory_states"):
             await server.application_usage(scope=server.Scope(inventory_states=["storage"]))
 
-    async def test_destructive_tools_need_confirm(self, api):
+    async def test_destructive_tools_run_only_on_the_operators_yes(self, api):
+        from fastmcp.server.elicitation import AcceptedElicitation, DeclinedElicitation
+
         from reportmate_mcp import admin
 
-        for call in (
-            admin.delete_device("SER1"),
-            admin.delete_orphans(["SER1"]),
-            admin.cleanup_usage_history(18),
-            admin.clear_install_errors(),
-            admin.set_inventory_states([], replace=True),
+        class Operator:
+            def __init__(self, answer):
+                self.answer = answer
+
+            async def elicit(self, message, response_type=None):
+                if isinstance(self.answer, Exception):
+                    raise self.answer
+                return self.answer
+
+        async def run(answer):
+            ctx = Operator(answer)
+            yield lambda: admin.delete_device("SER1", ctx)
+            yield lambda: admin.delete_orphans(["SER1"], ctx)
+            yield lambda: admin.cleanup_usage_history(18, ctx)
+            yield lambda: admin.clear_install_errors(ctx)
+            yield lambda: admin.set_inventory_states([], ctx, replace=True)
+            yield lambda: admin.reset_usage_baseline("2026-01-01", ctx, preview=False)
+
+        for answer in (
+            DeclinedElicitation(),
+            AcceptedElicitation(data="No"),
+            Exception("client has no elicitation"),
         ):
-            with pytest.raises(ValueError, match="confirm"):
-                await call
+            async for call in run(answer):
+                with pytest.raises(RuntimeError):
+                    await call()
         assert api.calls == []
+
+        async for call in run(AcceptedElicitation(data="Yes")):
+            await call()
+        assert len(api.calls) == 6
+
+    async def test_the_model_cannot_pass_its_own_approval(self):
+        from fastmcp import FastMCP
+
+        from reportmate_mcp import admin
+
+        mcp = FastMCP("test")
+        admin.register(mcp)
+        for tool in await mcp.list_tools():
+            assert not {"confirm", "ctx"} & set(tool.parameters.get("properties", {}))
 
 
 def test_version_is_calendar_stamp():
