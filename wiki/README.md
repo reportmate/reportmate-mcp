@@ -1,6 +1,6 @@
 # ReportMate MCP wiki
 
-The MCP server exposes a ReportMate fleet to AI agents through the Model Context Protocol. It owns no data of its own: it is a read-only layer over the ReportMate REST API (`/api/v1/*`), and agents use its small set of intent-shaped tools to ask fleet questions in natural language.
+The MCP server exposes a ReportMate fleet to AI agents through the Model Context Protocol. It owns no data of its own: it is a layer over the ReportMate REST API (`/api/v1/*`), read-only unless the admin tools are turned on, and agents use its intent-shaped tools to ask fleet questions in natural language.
 
 ## Read first
 
@@ -13,11 +13,13 @@ The MCP server exposes a ReportMate fleet to AI agents through the Model Context
 
 The server uses FastMCP and runs over stdio by default, which is how desktop MCP clients launch it. The [entry point](../src/reportmate_mcp/__main__.py) backs both the `reportmate-mcp` console script and `python -m reportmate_mcp`.
 
-[`server.py`](../src/reportmate_mcp/server.py) registers eight tools: `search_devices`, `get_device`, `get_device_module`, `module_report`, `fleet_summary`, `application_usage`, `recent_events` and `api_health`. The tools are shaped around the questions people ask rather than mirroring every endpoint, so an agent sees a short, legible toolset. The ten collection modules (inventory, installs, applications, system, management, identity, hardware, peripherals, security and network) match the dashboard tabs. Archive and delete operations are deliberately left out.
+[`server.py`](../src/reportmate_mcp/server.py) registers the read tools, listed in the [README](../README.md). They are shaped around the questions people ask rather than mirroring every endpoint. The ten collection modules (inventory, installs, applications, system, management, identity, hardware, peripherals, security and network) match the dashboard tabs. Arguments that go into a path are encoded as one segment, so a tool call cannot reach an endpoint the tool was not written for.
+
+[`admin.py`](../src/reportmate_mcp/admin.py) holds the lifecycle and maintenance tools, registered only when `REPORTMATE_MCP_ADMIN` is set. Destructive ones refuse to run without `confirm=True`.
 
 [`client.py`](../src/reportmate_mcp/client.py) is a thin asynchronous httpx client with a 30-second timeout and a `reportmate-mcp/<version>` user agent. The server builds it lazily, so the package imports without environment variables set.
 
-[`config.py`](../src/reportmate_mcp/config.py) reads `REPORTMATE_API_URL` and a credential from the environment. A scoped API key in `REPORTMATE_API_KEY` is sent as `X-API-Key` and is preferred; the shared client passphrase in `REPORTMATE_PASSPHRASE` is the fallback. A read-scoped key fits, because every tool only reads.
+[`config.py`](../src/reportmate_mcp/config.py) reads `REPORTMATE_API_URL` and a credential from the environment. A scoped API key in `REPORTMATE_API_KEY` is sent as `X-API-Key` and is preferred, then a bearer token in `REPORTMATE_TOKEN`, then the shared client passphrase in `REPORTMATE_PASSPHRASE`. A read-scoped key fits unless the admin tools are on.
 
 The version is a calendar stamp, `YYYY.MM.DD.HHMM` in UTC, kept in [`__init__.py`](../src/reportmate_mcp/__init__.py). The packaging build reads it from there, and the runtime uses that literal rather than the normalized package metadata.
 
@@ -39,7 +41,7 @@ uv run ruff check .
 uv run pytest -q
 ```
 
-The [tests](../tests/test_mcp.py) need no network. They cover credential resolution, the exact set of registered tools, the module list, request path shaping and the version format, with the API client replaced by a fake. The [CI workflow](../.github/workflows/ci.yml) runs the same lint and tests on every pull request to `main`.
+The [tests](../tests/test_mcp.py) need no network. They cover credential resolution, tool registration, request shaping and the version format, with the API client replaced by a fake. The [parity test](../tests/test_parity.py) runs every tool with every argument and checks the requests against `tests/openapi.json`: an operation or query parameter no tool reaches must be exposed or excluded there with a reason. The [openapi-sync workflow](../.github/workflows/openapi-sync.yml) regenerates that file weekly from the API's source and fails when there is a gap. The [CI workflow](../.github/workflows/ci.yml) runs the same lint and tests on every pull request to `main`.
 
 To try the server against a real API, set `REPORTMATE_API_URL` to an instance such as `https://api.example.com` with a read-scoped key, then run `uv run reportmate-mcp` or register the command with an MCP client.
 

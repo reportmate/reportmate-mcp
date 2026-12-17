@@ -22,10 +22,32 @@ class ReportMateClient:
             timeout=30.0,
         )
 
+    async def _send(
+        self, method: str, path: str, params: dict[str, Any] | None, body: Any = None
+    ) -> httpx.Response:
+        resp = await self._http.request(method, path, params=params, json=body)
+        if resp.is_error:
+            # The API's own message says which value or scope was wrong.
+            raise RuntimeError(
+                f"{method} {path} failed with {resp.status_code}: {resp.text[:500]}"
+            )
+        return resp
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None = None,
+        json: Any = None,
+    ) -> Any:
+        resp = await self._send(method, path, params, json)
+        return resp.json() if resp.content else {}
+
     async def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        resp = await self._http.get(path, params=params)
-        resp.raise_for_status()
-        return resp.json()
+        return await self.request("GET", path, params)
+
+    async def get_text(self, path: str, params: dict[str, Any] | None = None) -> str:
+        return (await self._send("GET", path, params)).text
 
     async def aclose(self) -> None:
         await self._http.aclose()

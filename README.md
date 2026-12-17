@@ -1,27 +1,58 @@
 # reportmate-mcp
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server for [ReportMate](https://reportmate.app). It exposes your device fleet to AI agents (Claude and others) as a small, curated set of read-only tools — so you can ask your fleet questions in natural language: *"which Macs are missing FileVault?"*, *"what changed on device C00EXAMPLE001?"*, *"show stale check-ins."*
+A [Model Context Protocol](https://modelcontextprotocol.io) server for [ReportMate](https://reportmate.app). It exposes your device fleet to AI agents (Claude and others) as curated, read-only tools — so you can ask your fleet questions in natural language: *"which Macs are missing FileVault?"*, *"what changed on device C00EXAMPLE001?"*, *"show stale check-ins."*
 
 Built on [FastMCP](https://github.com/jlowin/fastmcp). It is a thin layer over the ReportMate REST API (`/api/v1/*`) — the same language as the API, so request/response models can be shared over time.
 
 ## Tools
 
-Read-only and intent-shaped (not one-per-endpoint), to keep the agent's toolset legible:
+Read-only and shaped around questions rather than one per endpoint. Every report takes a `scope` (platform, inventory facets, archived devices) and is paged.
 
-- `search_devices(query, limit)` — list/filter the fleet
-- `get_device(serial_number)` — full record (all modules) for one device
-- `get_device_module(serial_number, module)` — one module document for one device
-- `module_report(module)` — fleet-wide report for a module (inventory, installs, applications, system, management, identity, hardware, peripherals, security, network)
-- `fleet_summary()` — high-level counts and health
-- `application_usage()` — fleet-wide app utilization
-- `recent_events(limit)` — recent errors / warnings / check-ins
-- `api_health()` — API readiness incl. a database probe
+Devices:
 
-Mutations (archive/delete) are intentionally omitted from the default server.
+- `search_devices` — list or filter the fleet
+- `get_device_info`, `get_device`, `get_device_module` — summary, full record, or one module of a device
+- `get_device_events`, `get_device_log`, `get_device_app_usage` — one device's events, tool logs and application usage
+
+Fleet:
+
+- `fleet_summary`, `dashboard_insights`, `top_applications` — dashboard rollup and cards
+- `module_report` — every device's data for one of the ten modules
+- `inventory_states`, `org_settings`
+
+Reports:
+
+- `services_report`, `os_updates_report`, `background_items_report`, `binaries_report`, `extensions_report`
+- `vulnerabilities_report`, `detections_report`, `certificates_report`
+- `identity_posture_report`, `profiles_report`
+- `management_errors`, `management_error_devices`, `search_management_logs`
+- `report_filter_values` — the values each report can be filtered by
+
+Applications:
+
+- `installed_applications`, `application_distribution`, `application_collection_health`
+- `application_usage`, `application_usage_by_device`, `application_usage_for_day`
+
+Events and health:
+
+- `recent_events`, `get_event_payload`, `rejected_checkins`, `api_health`
+
+### Admin tools
+
+Off by default. `REPORTMATE_MCP_ADMIN=1` adds them, and they need an admin-scoped credential:
+
+- `archive_device`, `unarchive_device`, `delete_device`, `set_inventory_states`
+- `list_orphans`, `delete_orphans`, `database_diagnostics`, `list_api_keys`
+- `usage_date_anomalies`, `usage_integrity`, `export_usage_history`, `reset_usage_baseline`, `cleanup_usage_history`
+- `clear_install_errors`, `reclassify_installs`, `reclassify_certificates`
+
+Tools that delete or replace data refuse to run without `confirm=True`. Device names, log lines and event messages come from the devices, so an agent reading them can be fed text meant to steer it: leave the admin tools off for unattended agents, and keep per-call approval on in the client.
+
+API keys cannot be created or revoked here, because a new key would be written into the conversation. Use the CLI.
 
 ## Configure
 
-A scoped API key is the preferred credential; the shared client passphrase also works:
+A scoped API key is the preferred credential. An OIDC bearer token or the shared client passphrase also work:
 
 ```
 export REPORTMATE_API_URL=https://api.reportmate.app
@@ -29,10 +60,14 @@ export REPORTMATE_API_KEY=rm_yourclient_yoursecret
 ```
 
 ```
+export REPORTMATE_TOKEN=eyJhbGciOi...
+```
+
+```
 export REPORTMATE_PASSPHRASE=your-passphrase
 ```
 
-A read-scoped key is the right fit — this server exposes only read tools.
+A read-scoped key is the right fit unless the admin tools are on. `application_usage_for_day` needs a key with the `usage_aggregate` scope.
 
 ## Run
 
