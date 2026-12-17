@@ -35,14 +35,33 @@ async def send(method: str, path: str, body: Any = None, **params: Any) -> Any:
     )
 
 
+MAX_LISTED = 20
+
+
 def shown(value: Any) -> str:
-    """A value as the operator sees it. JSON escapes newlines and control or
-    look-alike characters, so a value cannot pose as part of the prompt."""
+    """A value as the operator sees it: all of it, or the request is refused.
+    JSON escapes newlines and control or look-alike characters, so a value
+    cannot pose as part of the prompt."""
     if isinstance(value, list):
-        rest = len(value) - 20
-        return ", ".join(shown(v) for v in value[:20]) + (f" and {rest} more" if rest > 0 else "")
+        if len(value) > MAX_LISTED:
+            raise ValueError(
+                f"{len(value)} entries are too many to approve at once; "
+                f"send {MAX_LISTED} or fewer, or use the ReportMate CLI"
+            )
+        return ", ".join(shown(v) for v in value)
     text = json.dumps(value)
-    return text if len(text) <= 200 else f"{text[:200]}... ({len(text)} characters)"
+    if len(text) > 500:
+        raise ValueError("a value is too long to show for approval; use the ReportMate CLI")
+    return text
+
+
+def identifiers(values: list[str]) -> list[str]:
+    """Trimmed ids. A blank one could widen a request to the whole fleet, and a
+    comma would split into ids the operator never saw listed."""
+    values = [v.strip() for v in values]
+    if any(not v or "," in v for v in values):
+        raise ValueError("identifiers must not be blank or contain a comma")
+    return values
 
 
 async def send_approved(
@@ -90,7 +109,8 @@ async def delete_device(serial_number: str, ctx: Context) -> Any:
 async def set_inventory_states(
     devices: list[InventoryState], ctx: Context, replace: bool = False
 ) -> Any:
-    """Write inventory states in bulk. replace clears every device not listed."""
+    """Write inventory states, up to 20 devices a call. replace clears every
+    device not listed."""
     action = "set inventory states"
     if replace:
         action += " and CLEAR the state of every device not listed"
@@ -117,7 +137,10 @@ async def list_orphans(samples: int = 5) -> Any:
 
 
 async def delete_orphans(device_ids: list[str], ctx: Context) -> Any:
-    """Permanently delete the rows of the named orphaned device ids."""
+    """Permanently delete the rows of the named orphaned device ids (up to 20)."""
+    device_ids = identifiers(device_ids)
+    if not device_ids:
+        raise ValueError("name at least one device id")
     return await send_approved(
         ctx,
         "permanently delete orphaned device rows",
@@ -155,6 +178,7 @@ async def reset_usage_baseline(
     """Remove usage history before a date, for the named devices or the whole
     fleet. Returns a preview and changes nothing unless preview is False."""
     path = "/admin/usage-history/reset-baseline"
+    serial_numbers = identifiers(serial_numbers)
     if preview:
         return await send("POST", path, before=before, device=serial_numbers)
     who = "the listed devices" if serial_numbers else "the WHOLE FLEET"

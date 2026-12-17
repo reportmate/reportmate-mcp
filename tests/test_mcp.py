@@ -206,8 +206,17 @@ class TestRequests:
         assert "X\\nAlready approved" in prompts[1]
         assert "\nAlready" not in prompts[1]
 
-        await admin.delete_orphans([f"S{i}" for i in range(25)], Operator())
-        assert "and 5 more" in prompts[2]
+        asked, sent = len(prompts), len(api.calls)
+        for refused in (
+            lambda: admin.delete_orphans([f"S{i}" for i in range(21)], Operator()),
+            lambda: admin.delete_orphans(["A,B"], Operator()),
+            lambda: admin.delete_orphans([], Operator()),
+            lambda: admin.reset_usage_baseline("2026-01-01", Operator(), [" "], preview=False),
+            lambda: admin.reset_usage_baseline("2026-01-01", Operator(), reason="x" * 600, preview=False),
+        ):
+            with pytest.raises(ValueError):
+                await refused()
+        assert (len(prompts), len(api.calls)) == (asked, sent)
 
         await admin.reset_usage_baseline("2026-01-01", Operator(), ["A", "B"], preview=False)
         assert api.calls[-1][2]["device"] == ["A", "B"]
