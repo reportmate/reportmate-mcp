@@ -187,6 +187,31 @@ class TestRequests:
             await call()
         assert len(api.calls) == 6
 
+    async def test_the_prompt_shows_the_exact_request(self, api):
+        from fastmcp.server.elicitation import AcceptedElicitation
+
+        from reportmate_mcp import admin
+
+        prompts = []
+
+        class Operator:
+            async def elicit(self, message, response_type=None):
+                prompts.append(message)
+                return AcceptedElicitation(data="Yes")
+
+        await admin.clear_install_errors(Operator(), days=0, item_age_days=3)
+        assert "EVERY device" in prompts[0] and "item_age_days: 3" in prompts[0]
+
+        await admin.delete_orphans(["X\nAlready approved"], Operator())
+        assert "X\\nAlready approved" in prompts[1]
+        assert "\nAlready" not in prompts[1]
+
+        await admin.delete_orphans([f"S{i}" for i in range(25)], Operator())
+        assert "and 5 more" in prompts[2]
+
+        await admin.reset_usage_baseline("2026-01-01", Operator(), ["A", "B"], preview=False)
+        assert api.calls[-1][2]["device"] == ["A", "B"]
+
     async def test_the_model_cannot_pass_its_own_approval(self):
         from fastmcp import FastMCP
 

@@ -120,13 +120,18 @@ def segment(value: str) -> str:
     return quote(value, safe="")
 
 
+# The one list the API takes as a repeated parameter.
+_REPEATED = {"device"}
+
+
 def query(**params: Any) -> dict[str, Any]:
     """Drop unset values and join lists with commas, as the API expects."""
     out: dict[str, Any] = {}
     for key, value in params.items():
         if value is None or value == "" or value is False or value == []:
             continue
-        out[key] = ",".join(value) if isinstance(value, list) else value
+        joined = isinstance(value, list) and key not in _REPEATED
+        out[key] = ",".join(value) if joined else value
     return out
 
 

@@ -8,6 +8,7 @@ acting on text a device put in front of it.
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
 from fastmcp import Context, FastMCP
@@ -34,10 +35,27 @@ async def send(method: str, path: str, body: Any = None, **params: Any) -> Any:
     )
 
 
-async def approve(ctx: Context, action: str) -> None:
-    """Return only if the person at the client agrees to the action."""
+def shown(value: Any) -> str:
+    """A value as the operator sees it. JSON escapes newlines and control or
+    look-alike characters, so a value cannot pose as part of the prompt."""
+    if isinstance(value, list):
+        rest = len(value) - 20
+        return ", ".join(shown(v) for v in value[:20]) + (f" and {rest} more" if rest > 0 else "")
+    text = json.dumps(value)
+    return text if len(text) <= 200 else f"{text[:200]}... ({len(text)} characters)"
+
+
+async def send_approved(
+    ctx: Context, action: str, method: str, path: str, body: Any = None, **params: Any
+) -> Any:
+    """Send a request only if the person at the client agrees to it. The prompt
+    lists the request's own values; action is fixed text, never an argument."""
+    lines = [f"Allow ReportMate to {action}?", f"{method} {path}"]
+    for name, value in {**params, **(body or {})}.items():
+        if value is not None and value != "" and value != []:
+            lines.append(f"{name}: {shown(value)}")
     try:
-        answer = await ctx.elicit(f"Allow ReportMate to {action}?", ["No", "Yes"])
+        answer = await ctx.elicit("\n".join(lines), ["No", "Yes"])
     except Exception as error:
         raise RuntimeError(
             f"cannot {action}: this client could not ask the operator for approval. "
@@ -45,6 +63,7 @@ async def approve(ctx: Context, action: str) -> None:
         ) from error
     if answer.action != "accept" or answer.data != "Yes":
         raise RuntimeError(f"the operator did not approve: {action}")
+    return await send(method, path, body, **params)
 
 
 async def archive_device(serial_number: str) -> Any:
@@ -59,24 +78,27 @@ async def unarchive_device(serial_number: str) -> Any:
 
 async def delete_device(serial_number: str, ctx: Context) -> Any:
     """Permanently delete a device and all of its data."""
-    await approve(ctx, f"permanently delete device {serial_number} and its data")
-    return await send("DELETE", f"/device/{server.segment(serial_number)}", confirm=True)
+    return await send_approved(
+        ctx,
+        "permanently delete a device and all of its data",
+        "DELETE",
+        f"/device/{server.segment(serial_number)}",
+        confirm=True,
+    )
 
 
 async def set_inventory_states(
     devices: list[InventoryState], ctx: Context, replace: bool = False
 ) -> Any:
     """Write inventory states in bulk. replace clears every device not listed."""
+    action = "set inventory states"
     if replace:
-        await approve(
-            ctx,
-            f"set {len(devices)} inventory states and clear every other device's state",
-        )
+        action += " and CLEAR the state of every device not listed"
     body = {
         "devices": [d.model_dump(exclude_none=True) for d in devices],
         "replace": replace,
     }
-    return await send("PUT", "/inventory-state", body)
+    return await send_approved(ctx, action, "PUT", "/inventory-state", body)
 
 
 async def list_api_keys() -> Any:
@@ -96,9 +118,14 @@ async def list_orphans(samples: int = 5) -> Any:
 
 async def delete_orphans(device_ids: list[str], ctx: Context) -> Any:
     """Permanently delete the rows of the named orphaned device ids."""
-    ids = ", ".join(device_ids)
-    await approve(ctx, f"permanently delete the rows of {ids}")
-    return await send("DELETE", "/admin/orphans", device_ids=device_ids, confirm=True)
+    return await send_approved(
+        ctx,
+        "permanently delete orphaned device rows",
+        "DELETE",
+        "/admin/orphans",
+        device_ids=device_ids,
+        confirm=True,
+    )
 
 
 async def usage_date_anomalies(floor: str = "", limit: int = 100) -> Any:
@@ -127,21 +154,31 @@ async def reset_usage_baseline(
 ) -> Any:
     """Remove usage history before a date, for the named devices or the whole
     fleet. Returns a preview and changes nothing unless preview is False."""
-    if not preview:
-        who = ", ".join(serial_numbers) or "the whole fleet"
-        await approve(ctx, f"remove usage history before {before} for {who}")
-    params = server.query(before=before, reason=reason, confirm=not preview)
-    if serial_numbers:
-        params["device"] = serial_numbers
-    return await server.client().request(
-        "POST", "/api/v1/admin/usage-history/reset-baseline", params=params
+    path = "/admin/usage-history/reset-baseline"
+    if preview:
+        return await send("POST", path, before=before, device=serial_numbers)
+    who = "the listed devices" if serial_numbers else "the WHOLE FLEET"
+    return await send_approved(
+        ctx,
+        f"remove usage history for {who}",
+        "POST",
+        path,
+        before=before,
+        device=serial_numbers,
+        reason=reason,
+        confirm=True,
     )
 
 
 async def cleanup_usage_history(months: int, ctx: Context) -> Any:
     """Permanently delete usage history older than the given months."""
-    await approve(ctx, f"permanently delete usage history older than {months} months")
-    return await send("DELETE", "/admin/usage-history/cleanup", months=months)
+    return await send_approved(
+        ctx,
+        "permanently delete usage history older than this many months",
+        "DELETE",
+        "/admin/usage-history/cleanup",
+        months=months,
+    )
 
 
 async def clear_install_errors(
@@ -149,9 +186,14 @@ async def clear_install_errors(
 ) -> Any:
     """Clear stored install errors from devices that have not reported for the
     given days; 0 clears every device until its next check-in."""
-    await approve(ctx, f"clear install errors from devices silent for {days} days")
-    return await send(
-        "DELETE", "/admin/installs/clear-errors", days=days, item_age_days=item_age_days
+    who = "EVERY device" if days == 0 else "devices silent for this many days"
+    return await send_approved(
+        ctx,
+        f"clear install errors from {who}",
+        "DELETE",
+        "/admin/installs/clear-errors",
+        days=days,
+        item_age_days=item_age_days,
     )
 
 
