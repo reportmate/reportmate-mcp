@@ -75,10 +75,10 @@ A read-scoped key is the right fit unless the admin tools are on. `application_u
 uv run reportmate-mcp
 ```
 
-Or via container:
+Or via container. The server talks over stdio, so `-i` is required; without it the input is closed and the server exits at once:
 
 ```
-docker run --rm -e REPORTMATE_API_URL -e REPORTMATE_API_KEY ghcr.io/reportmate/reportmate-mcp
+docker run -i --rm -e REPORTMATE_API_URL -e REPORTMATE_API_KEY ghcr.io/reportmate/reportmate-mcp
 ```
 
 Register it with an MCP client (e.g. Claude Desktop) by pointing the client at the `reportmate-mcp` command with the environment variables set.
