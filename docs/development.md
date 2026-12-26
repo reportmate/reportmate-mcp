@@ -1,4 +1,4 @@
-# ReportMate MCP wiki
+# ReportMate MCP development guide
 
 The MCP server exposes a ReportMate fleet to AI agents through the Model Context Protocol. It owns no data of its own: it is a layer over the ReportMate REST API (`/api/v1/*`), read-only unless the admin tools are turned on, and agents use its intent-shaped tools to ask fleet questions in natural language.
 
@@ -47,4 +47,4 @@ To try the server against a real API, set `REPORTMATE_API_URL` to an instance su
 
 ## Documentation ownership
 
-Keep this wiki as the entry point and update the linked pages where the facts belong: setup and the tool list in the README, tool behaviour in the docstrings in `server.py`. Examples use fictional data. Deployment inventories, credentials, provider mappings and organization-specific operations belong with their deployment owner.
+Keep this page as the entry point and update the linked pages where the facts belong: setup and the tool list in the README, tool behaviour in the docstrings in `server.py`. Examples use fictional data. Deployment inventories, credentials, provider mappings and organization-specific operations belong with their deployment owner.

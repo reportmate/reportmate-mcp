@@ -83,7 +83,11 @@ docker run -i --rm -e REPORTMATE_API_URL -e REPORTMATE_API_KEY ghcr.io/reportmat
 
 Register it with an MCP client (e.g. Claude Desktop) by pointing the client at the `reportmate-mcp` command with the environment variables set.
 
-Development guide: [wiki](wiki/README.md)
+Development guide: [docs/development.md](docs/development.md)
+
+## Documentation
+
+The [wiki](https://github.com/reportmate/reportmate-mcp/wiki) is published from the [`wiki/`](wiki) folder. Change a page there by pull request; edits made directly on the wiki are overwritten.
 
 ## License
 
